@@ -1,0 +1,62 @@
+# {{ ansible_managed }}
+map $http_upgrade $managed_panel_connection {
+    default upgrade;
+    '' close;
+}
+
+log_format managed_site_json escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr",'
+    '"remote_user":"$remote_user","request":"$request","status":$status,'
+    '"bytes_sent":$body_bytes_sent,"referer":"$http_referer",'
+    '"user_agent":"$http_user_agent"}';
+
+{% if nginx_site_http_enabled %}
+server {
+    listen {{ nginx_site_http_listen }};
+    server_name {{ nginx_site_domain }};
+    access_log /var/log/nginx/managed_http_access.log managed_site_json;
+    error_log /var/log/nginx/managed_http_error.log warn;
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ nginx_site_acme_root }};
+        try_files $uri =404;
+    }
+    location / { return 404; }
+}
+{% endif %}
+{% if nginx_site_tls | bool %}
+server {
+    listen {{ nginx_site_listen }} ssl;
+    http2 on;
+    server_name {{ nginx_site_domain }};
+    ssl_certificate {{ nginx_site_certificate_file }};
+    ssl_certificate_key {{ nginx_site_certificate_key_file }};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    root {{ nginx_site_root }};
+    index index.html;
+    access_log /var/log/nginx/nginx_site_access.log managed_site_json;
+    error_log /var/log/nginx/nginx_site_error.log warn;
+
+{% if nginx_site_panel_enabled %}
+    location = {{ nginx_site_panel_path | regex_replace('/$', '') }} {
+        return 301 {{ nginx_site_panel_path }};
+    }
+    location ^~ {{ nginx_site_panel_path }} {
+        access_log /var/log/nginx/managed_panel_access.log managed_site_json;
+        error_log /var/log/nginx/managed_panel_error.log warn;
+        auth_basic "Panel";
+        auth_basic_user_file {{ nginx_site_auth_file }};
+        proxy_pass http://{{ nginx_site_panel_upstream }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Port {{ nginx_site_external_port }};
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $managed_panel_connection;
+        proxy_set_header Authorization "";
+        proxy_read_timeout 300s;
+    }
+{% endif %}
+    location / { try_files $uri $uri/ =404; }
+}
+{% endif %}

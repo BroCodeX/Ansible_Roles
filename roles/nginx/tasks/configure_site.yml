@@ -1,0 +1,89 @@
+---
+# Keep both files so a failed nginx -t leaves the previous configuration on disk.
+- name: Inspect current site configuration
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ nginx_site_conf_dir }}/default.conf"
+    - "{{ nginx_site_conf_dir }}/managed-site.conf"
+  register: nginx_site_original_files
+  when: not ansible_check_mode
+
+- name: Reject symbolic links for managed configuration files
+  ansible.builtin.assert:
+    that:
+      - nginx_site_original_files.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list | length == 0
+    fail_msg: Managed nginx configuration files must be regular files, not symbolic links.
+  when: not ansible_check_mode
+
+- name: Create temporary configuration backup directory
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: nginx-site-
+  register: nginx_site_backup_dir
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Back up, install, and validate site configuration
+  when: not ansible_check_mode
+  block:
+    - name: Back up existing configuration files
+      ansible.builtin.copy:
+        src: "{{ item.item }}"
+        dest: "{{ nginx_site_backup_dir.path }}/{{ item.item | basename }}"
+        remote_src: true
+        mode: preserve
+      loop: "{{ nginx_site_original_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+      changed_when: false
+
+    - name: Remove nginx package default site
+      ansible.builtin.file:
+        path: "{{ nginx_site_conf_dir }}/default.conf"
+        state: absent
+      notify: Reload nginx
+
+    - name: Install site configuration
+      ansible.builtin.template:
+        src: "{{ nginx_site_template }}"
+        dest: "{{ nginx_site_conf_dir }}/managed-site.conf"
+        mode: '0644'
+      notify: Reload nginx
+
+    - name: Validate complete nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+  rescue:
+    - name: Restore previously existing configuration files
+      ansible.builtin.copy:
+        src: "{{ nginx_site_backup_dir.path }}/{{ item.item | basename }}"
+        dest: "{{ item.item }}"
+        remote_src: true
+        mode: preserve
+        owner: "{{ item.stat.uid }}"
+        group: "{{ item.stat.gid }}"
+      loop: "{{ nginx_site_original_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+
+    - name: Remove newly created site configuration after failure
+      ansible.builtin.file:
+        path: "{{ nginx_site_conf_dir }}/managed-site.conf"
+        state: absent
+      when: not nginx_site_original_files.results[1].stat.exists
+
+    - name: Report unsuccessful configuration update
+      ansible.builtin.fail:
+        msg: Nginx configuration update failed; the previous site configuration was restored.
+
+  always:
+    - name: Remove configuration backup directory
+      ansible.builtin.file:
+        path: "{{ nginx_site_backup_dir.path }}"
+        state: absent
+      when: nginx_site_backup_dir.path is defined
+      changed_when: false
