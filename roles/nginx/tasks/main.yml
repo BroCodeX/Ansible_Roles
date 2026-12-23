@@ -1,57 +1,32 @@
 ---
-- name: Validate supported operating system
+- name: Validate operating system and virtual host names
   ansible.builtin.assert:
     that:
       - ansible_os_family == 'Debian'
       - ansible_distribution | lower in ['debian', 'ubuntu']
-    fail_msg: The nginx.org repository configuration supports Debian and Ubuntu.
+      - nginx_vhosts | map(attribute='name') | list | unique | length == nginx_vhosts | length
+    fail_msg: Debian or Ubuntu and unique nginx_vhosts names are required.
 
-- name: Validate managed site settings
+- name: Validate virtual hosts
   ansible.builtin.assert:
     that:
-      - ansible_os_family == 'Debian'
-      - nginx_site_landing is defined
-      - nginx_site_certificate_mode in ['certbot', 'existing']
-      - nginx_site_certificate_mode != 'certbot' or nginx_site_http_enabled
-      - nginx_site_certificate_mode != 'certbot' or nginx_site_certificate_file == '/etc/letsencrypt/live/' ~ nginx_site_domain ~ '/fullchain.pem'
-      - nginx_site_certificate_mode != 'certbot' or nginx_site_certificate_key_file == '/etc/letsencrypt/live/' ~ nginx_site_domain ~ '/privkey.pem'
-      - nginx_site_domain is match('^[a-zA-Z0-9.-]+$')
-      - not nginx_site_panel_enabled or nginx_site_panel_path is match('^/[a-zA-Z0-9_-]+/$')
-      - nginx_site_external_port | string is match('^[0-9]+$')
-      - nginx_site_external_port | int >= 1
-      - nginx_site_external_port | int <= 65535
-      - not nginx_site_panel_enabled or nginx_site_panel_user is match('^[a-zA-Z0-9_.-]+$')
-    fail_msg: Invalid site settings or certificate mode. Certbot requires HTTP-01 and its default certificate paths.
-
-- name: Require panel password when panel is enabled
-  ansible.builtin.assert:
-    that:
-      - not nginx_site_panel_enabled or nginx_site_panel_password | default('') | length > 0
-    fail_msg: Set nginx_site_panel_password when the panel is enabled.
-    quiet: true
+      - item.name is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')
+      - item.domain is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')
+      - item.index_src is not defined or item.root is defined
+      - item.tls.mode | default('none') in ['none', 'certbot', 'existing']
+      - item.tls.mode | default('none') != 'existing' or (item.tls.certificate is defined and item.tls.key is defined)
+      - item.tls.mode | default('none') != 'certbot' or item.http_listen | default('80') | string | length > 0
+    fail_msg: Invalid virtual host definition; see the nginx role README.
   no_log: true
-
-- name: Inspect externally managed certificate files
-  ansible.builtin.stat:
-    path: "{{ item }}"
-    follow: true
-  loop:
-    - "{{ nginx_site_certificate_file }}"
-    - "{{ nginx_site_certificate_key_file }}"
-  register: nginx_site_external_files
-  when: nginx_site_certificate_mode == 'existing'
-
-- name: Require existing certificate and key
-  ansible.builtin.assert:
-    that:
-      - nginx_site_external_files.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length == 2
-    fail_msg: Certificate and private key must exist on the host before running this role.
-  when: nginx_site_certificate_mode == 'existing'
+  loop: "{{ nginx_vhosts }}"
+  loop_control:
+    label: "{{ item.name | default('undefined') }}"
 
 - name: Install nginx
   ansible.builtin.import_tasks: install.yml
   tags: [nginx, nginx_install]
 
-- name: Configure nginx site and certificates
-  ansible.builtin.import_tasks: managed_site.yml
+- name: Configure virtual hosts
+  ansible.builtin.import_tasks: vhosts.yml
+  when: nginx_vhosts | length > 0
   tags: [nginx, nginx_config]

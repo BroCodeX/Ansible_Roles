@@ -1,24 +1,9 @@
 ---
-# Install the latest nginx.org stable package, or set a package version prefix.
 nginx_version: latest
 nginx_apt_key_url: https://nginx.org/keys/nginx_signing.key
 nginx_apt_repository: "deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.asc] https://nginx.org/packages/{{ ansible_distribution | lower }}/ {{ ansible_distribution_release }} nginx"
-
-# One site with HTTP-01 certificates and an optional authenticated proxy.
-nginx_site_conf_dir: /etc/nginx/conf.d
-nginx_site_http_enabled: true
-nginx_site_http_listen: "80"
-nginx_site_certificate_mode: certbot # certbot or existing
-nginx_site_certificate_file: "/etc/letsencrypt/live/{{ nginx_site_domain }}/fullchain.pem"
-nginx_site_certificate_key_file: "/etc/letsencrypt/live/{{ nginx_site_domain }}/privkey.pem"
-nginx_site_listen: "443"
-nginx_site_root: /var/www/nginx-site
-nginx_site_acme_root: /var/www/nginx-acme
-nginx_site_template: managed_site.conf.j2
-nginx_site_certbot_email: ""
-nginx_site_panel_enabled: false
-nginx_site_panel_path: /panel/
-nginx_site_external_port: 443
-nginx_site_panel_upstream: 127.0.0.1:7879
-nginx_site_panel_user: admin
-nginx_site_auth_file: /etc/nginx/managed-site.htpasswd
+nginx_conf_dir: /etc/nginx/conf.d
+nginx_acme_webroot: /var/www/nginx-acme
+nginx_certbot_email: ""
+# See README.md for the vhost and location options.
+nginx_vhosts: []

@@ -4,8 +4,8 @@
   ansible.builtin.stat:
     path: "{{ item }}"
   loop:
-    - "{{ nginx_site_conf_dir }}/default.conf"
-    - "{{ nginx_site_conf_dir }}/managed-site.conf"
+    - "{{ nginx_conf_dir }}/default.conf"
+    - "{{ nginx_conf_dir }}/managed-vhosts.conf"
   register: nginx_site_original_files
   when: not ansible_check_mode
 
@@ -41,14 +41,14 @@
 
     - name: Remove nginx package default site
       ansible.builtin.file:
-        path: "{{ nginx_site_conf_dir }}/default.conf"
+        path: "{{ nginx_conf_dir }}/default.conf"
         state: absent
       notify: Reload nginx
 
     - name: Install site configuration
       ansible.builtin.template:
-        src: "{{ nginx_site_template }}"
-        dest: "{{ nginx_site_conf_dir }}/managed-site.conf"
+        src: vhosts.conf.j2
+        dest: "{{ nginx_conf_dir }}/managed-vhosts.conf"
         mode: '0644'
       notify: Reload nginx
 
@@ -72,13 +72,17 @@
 
     - name: Remove newly created site configuration after failure
       ansible.builtin.file:
-        path: "{{ nginx_site_conf_dir }}/managed-site.conf"
+        path: "{{ nginx_conf_dir }}/managed-vhosts.conf"
         state: absent
       when: not nginx_site_original_files.results[1].stat.exists
 
     - name: Report unsuccessful configuration update
       ansible.builtin.fail:
-        msg: Nginx configuration update failed; the previous site configuration was restored.
+        msg: >-
+          Nginx configuration update failed in task '{{ ansible_failed_task.name }}';
+          the previous site configuration was restored.
+          {{ ansible_failed_result.msg | default('No error message was returned.') }}
+          {{ ansible_failed_result.stderr | default('') if ansible_failed_task.name == 'Validate complete nginx configuration' else '' }}
 
   always:
     - name: Remove configuration backup directory

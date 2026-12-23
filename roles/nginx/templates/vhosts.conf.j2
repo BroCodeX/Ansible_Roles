@@ -1,0 +1,99 @@
+# {{ ansible_managed }}
+map $http_upgrade $nginx_managed_connection {
+    default upgrade;
+    '' close;
+}
+log_format nginx_managed_json escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr",'
+    '"remote_user":"$remote_user","request":"$request","status":$status,'
+    '"bytes_sent":$body_bytes_sent,"referer":"$http_referer",'
+    '"user_agent":"$http_user_agent"}';
+
+{% macro content(vhost) %}
+{% if vhost.root is defined %}
+    root {{ vhost.root }};
+    index {{ vhost.index | default('index.html') }};
+{% endif %}
+    access_log /var/log/nginx/{{ vhost.name }}_access.log nginx_managed_json;
+    error_log /var/log/nginx/{{ vhost.name }}_error.log warn;
+{% if vhost.server_directives is defined %}
+{{ vhost.server_directives | indent(4, true) }}
+{% endif %}
+{% for location in vhost.locations | default([]) %}
+    location {{ location.modifier | default('') }} {{ location.path }} {
+{% if location.log_name is defined %}
+        access_log /var/log/nginx/{{ location.log_name }}_access.log nginx_managed_json;
+        error_log /var/log/nginx/{{ location.log_name }}_error.log warn;
+{% endif %}
+{% if location.basic_auth is defined %}
+        auth_basic "{{ location.basic_auth.realm | default('Restricted') }}";
+        auth_basic_user_file /etc/nginx/auth/{{ vhost.name }}-{{ location.basic_auth.name | default(location.path | trim('/') | regex_replace('[^A-Za-z0-9_-]+', '_') | default('root', true)) }}.htpasswd;
+{% endif %}
+{% if location.proxy_pass is defined %}
+        proxy_pass {{ location.proxy_pass }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Port {{ location.external_port | default(80 if vhost.tls.mode | default('none') == 'none' else 443) }};
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $nginx_managed_connection;
+{% if location.basic_auth is defined %}
+        proxy_set_header Authorization "";
+{% endif %}
+        proxy_read_timeout {{ location.proxy_read_timeout | default('300s') }};
+{% elif location.return is defined %}
+        return {{ location.return }};
+{% elif location.try_files is defined %}
+        try_files {{ location.try_files }};
+{% endif %}
+{% if location.directives is defined %}
+{{ location.directives | indent(8, true) }}
+{% endif %}
+    }
+{% endfor %}
+{% set ns = namespace(has_root_prefix=false) %}
+{% for loc in vhost.locations | default([]) %}
+{% if loc.path == '/' and loc.modifier | default('') in ['', '^~'] %}
+{% set ns.has_root_prefix = true %}
+{% endif %}
+{% endfor %}
+{% if not ns.has_root_prefix %}
+    location / { try_files $uri $uri/ =404; }
+{% endif %}
+{% endmacro %}
+{% for vhost in nginx_vhosts %}
+{% set mode = vhost.tls.mode | default('none') %}
+{% if mode == 'certbot' or (mode == 'existing' and vhost.http_listen is defined) %}
+server {
+    listen {{ vhost.http_listen | default('80') }};
+    server_name {{ vhost.domain }};
+    access_log /var/log/nginx/{{ vhost.name }}_http_access.log nginx_managed_json;
+    error_log /var/log/nginx/{{ vhost.name }}_http_error.log warn;
+{% if mode == 'certbot' %}
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ nginx_acme_webroot }};
+        try_files $uri =404;
+    }
+{% endif %}
+{% if vhost.http_redirect | default(true) %}
+    location / { return 301 https://$host$request_uri; }
+{% else %}
+    location / { return 404; }
+{% endif %}
+}
+{% endif %}
+{% if mode == 'none' or mode == 'existing' or vhost.name in nginx_available_certificates %}
+server {
+    listen {{ vhost.listen | default('80' if mode == 'none' else '443') }}{% if mode != 'none' %} ssl{% endif %};
+    server_name {{ vhost.domain }};
+    server_tokens off;
+{% if mode != 'none' %}
+    http2 on;
+    ssl_certificate {{ '/etc/letsencrypt/live/' ~ vhost.name ~ '/fullchain.pem' if mode == 'certbot' else vhost.tls.certificate }};
+    ssl_certificate_key {{ '/etc/letsencrypt/live/' ~ vhost.name ~ '/privkey.pem' if mode == 'certbot' else vhost.tls.key }};
+    ssl_protocols TLSv1.2 TLSv1.3;
+{% endif %}
+{{ content(vhost) }}
+}
+{% endif %}
+{% endfor %}

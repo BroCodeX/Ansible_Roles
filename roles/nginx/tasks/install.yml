@@ -38,3 +38,18 @@
     update_cache: true
     policy_rc_d: 101
   register: nginx_apt_install
+
+- name: Check for packaged MIME types
+  ansible.builtin.stat:
+    path: /etc/nginx/mime.types
+  register: nginx_mime_types
+
+- name: Restore missing nginx main configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  notify: Reload nginx

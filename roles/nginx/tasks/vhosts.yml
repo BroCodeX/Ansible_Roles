@@ -1,0 +1,185 @@
+---
+- name: Install Certbot dependencies
+  ansible.builtin.apt:
+    name: [python3-venv, python3-pip, cron]
+    state: present
+    update_cache: true
+  when: nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length > 0
+
+- name: Install Certbot in a virtual environment
+  ansible.builtin.pip:
+    name: certbot
+    virtualenv: /opt/certbot
+    virtualenv_command: python3 -m venv
+    state: present
+  when: nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length > 0
+
+- name: Install authentication tools
+  ansible.builtin.apt:
+    name: apache2-utils
+    state: present
+  when: >-
+    nginx_vhosts | subelements('locations', {'skip_missing': true}) | selectattr('1.basic_auth', 'defined') | list | length > 0
+
+- name: Create challenge directory
+  ansible.builtin.file:
+    path: "{{ nginx_acme_webroot }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when: nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length > 0
+
+- name: Create virtual host document roots
+  ansible.builtin.file:
+    path: "{{ item.root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  no_log: true
+  loop: "{{ nginx_vhosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.root is defined
+
+- name: Install supplied index files
+  ansible.builtin.copy:
+    src: "{{ item.index_src }}"
+    dest: "{{ item.root }}/index.html"
+    mode: '0644'
+  no_log: true
+  loop: "{{ nginx_vhosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.index_src is defined
+
+- name: Create authentication directory
+  ansible.builtin.file:
+    path: /etc/nginx/auth
+    state: directory
+    owner: root
+    group: nginx
+    mode: '0750'
+  when: >-
+    nginx_vhosts | subelements('locations', {'skip_missing': true}) | selectattr('1.basic_auth', 'defined') | list | length > 0
+
+- name: Initialize authentication file names
+  ansible.builtin.set_fact:
+    nginx_auth_file_names: []
+
+- name: Collect authentication file names
+  ansible.builtin.set_fact:
+    nginx_auth_file_names: "{{ nginx_auth_file_names + [nginx_location_item.0.name ~ '-' ~ nginx_auth_location_name ~ '.htpasswd'] }}"
+  vars:
+    nginx_auth_location_name: "{{ nginx_location_item.1.basic_auth.name | default(nginx_location_item.1.path | trim('/') | regex_replace('[^A-Za-z0-9_-]+', '_') | default('root', true)) }}"
+  loop: "{{ nginx_vhosts | subelements('locations', {'skip_missing': true}) }}"
+  loop_control:
+    loop_var: nginx_location_item
+  when: nginx_location_item.1.basic_auth is defined
+  no_log: true
+
+- name: Require unique authentication file names
+  ansible.builtin.assert:
+    that:
+      - nginx_auth_file_names | unique | length == nginx_auth_file_names | length
+    fail_msg: Authentication file names collide; set distinct basic_auth.name values.
+
+- name: Configure location credentials
+  ansible.builtin.include_tasks: auth.yml
+  vars:
+    nginx_auth_location_name: "{{ nginx_location_item.1.basic_auth.name | default(nginx_location_item.1.path | trim('/') | regex_replace('[^A-Za-z0-9_-]+', '_') | default('root', true)) }}"
+    nginx_auth_file_path: "/etc/nginx/auth/{{ nginx_location_item.0.name }}-{{ nginx_auth_location_name }}.htpasswd"
+  loop: "{{ nginx_vhosts | subelements('locations', {'skip_missing': true}) }}"
+  loop_control:
+    loop_var: nginx_location_item
+    label: "{{ nginx_location_item.0.name }} {{ nginx_location_item.1.path }}"
+  when: nginx_location_item.1.basic_auth is defined
+  no_log: true
+
+- name: Inspect automatic certificate files
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item.name }}/fullchain.pem"
+    follow: true
+  no_log: true
+  loop: "{{ nginx_vhosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: nginx_vhost_certificates
+  when: item.tls.mode | default('none') == 'certbot'
+
+- name: Collect already issued certificates
+  ansible.builtin.set_fact:
+    nginx_available_certificates: "{{ nginx_vhost_certificates.results | selectattr('stat.exists', 'defined') | selectattr('stat.exists') | map(attribute='item.name') | list }}"
+
+- name: Install and validate initial virtual host configuration
+  ansible.builtin.import_tasks: configure_site.yml
+
+- name: Enable and start nginx
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Apply challenge configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Obtain missing certificates
+  ansible.builtin.command:
+    argv: "{{ ['/opt/certbot/bin/certbot', 'certonly', '--webroot', '-w', nginx_acme_webroot, '--cert-name', item.name, '-d', item.domain, '--non-interactive', '--agree-tos'] + (['--email', nginx_certbot_email] if nginx_certbot_email | length > 0 else ['--register-unsafely-without-email']) }}"
+    creates: "/etc/letsencrypt/live/{{ item.name }}/fullchain.pem"
+  no_log: true
+  loop: "{{ nginx_vhosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - not ansible_check_mode
+    - item.tls.mode | default('none') == 'certbot'
+
+- name: Include newly issued certificates
+  ansible.builtin.set_fact:
+    nginx_available_certificates: "{{ nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | map(attribute='name') | list }}"
+  when: not ansible_check_mode
+
+- name: Install and validate final virtual host configuration
+  ansible.builtin.import_tasks: configure_site.yml
+  when: not ansible_check_mode
+
+- name: Schedule certificate renewal
+  ansible.builtin.cron:
+    name: Renew nginx managed-site certificates
+    minute: '17'
+    hour: '3,15'
+    job: '/opt/certbot/bin/certbot renew --quiet --deploy-hook "systemctl reload nginx"'
+    state: present
+  when: nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length > 0
+
+- name: Check for crontab when no automatic certificates are configured
+  ansible.builtin.stat:
+    path: /usr/bin/crontab
+  register: nginx_crontab
+  when: nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length == 0
+
+- name: Remove role-managed certificate renewal schedule
+  ansible.builtin.cron:
+    name: Renew nginx managed-site certificates
+    state: absent
+  when:
+    - nginx_vhosts | selectattr('tls.mode', 'defined') | selectattr('tls.mode', 'equalto', 'certbot') | list | length == 0
+    - nginx_crontab.stat.exists
+
+- name: Validate nginx before restarting after package upgrade
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - nginx_apt_install.changed | default(false)
+
+- name: Restart nginx after package upgrade
+  ansible.builtin.service:
+    name: nginx
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - nginx_apt_install.changed | default(false)

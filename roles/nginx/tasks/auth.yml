@@ -1,0 +1,41 @@
+---
+- name: Validate location authentication
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - nginx_location_item.1.basic_auth.user is match('^[a-zA-Z0-9_.-]+$')
+      - nginx_location_item.1.basic_auth.password | length > 0
+      - nginx_auth_location_name is match('^[A-Za-z0-9_-]+$')
+
+- name: Inspect credentials file
+  no_log: true
+  ansible.builtin.stat:
+    path: "{{ nginx_auth_file_path }}"
+  register: nginx_auth_file
+
+- name: Verify credentials
+  no_log: true
+  ansible.builtin.command:
+    argv: [htpasswd, -vi, "{{ nginx_auth_file_path }}", "{{ nginx_location_item.1.basic_auth.user }}"]
+    stdin: "{{ nginx_location_item.1.basic_auth.password }}"
+  register: nginx_auth_check
+  changed_when: false
+  failed_when: nginx_auth_check.rc not in [0, 3, 6]
+  check_mode: false
+  when: nginx_auth_file.stat.exists
+
+- name: Update credentials
+  no_log: true
+  ansible.builtin.command:
+    argv: "{{ ['htpasswd', '-iB' if nginx_auth_file.stat.exists else '-ciB', nginx_auth_file_path, nginx_location_item.1.basic_auth.user] }}"
+    stdin: "{{ nginx_location_item.1.basic_auth.password }}"
+  when: not nginx_auth_file.stat.exists or nginx_auth_check.rc != 0
+
+- name: Restrict credentials file
+  no_log: true
+  ansible.builtin.file:
+    path: "{{ nginx_auth_file_path }}"
+    owner: root
+    group: nginx
+    mode: '0640'
+  when: not ansible_check_mode
