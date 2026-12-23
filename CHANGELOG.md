@@ -2,7 +2,7 @@
 
 ## [1.0.3] - 2026-12-23
 
-- Upd nginx role, upd vars for use self-sni for xray
+- Global upd and optimize nginx role
 
 ## [1.0.2] - 2026-10-27
 
