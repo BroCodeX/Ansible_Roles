@@ -35,26 +35,26 @@ Role Name
 # export KIBANA_ENCRYPTION_KEY="some_password"
 
 
-export HTTP_PROXY="http://login:pass@IP:port"
-export HTTPS_PROXY="http://login:pass@IP:port"
+export HTTP_PROXY="http://proxy.example.com:3128"
+export HTTPS_PROXY="http://proxy.example.com:3128"
 ```
-4. Выполнить установку стека, поставить экспортер, кибану, apm-server, развернуть elastic package registry. Примеры:
+4. Задать `INVENTORY` и `TARGET` как путь к inventory и имя хоста. Затем выполнить установку стека, экспортера, Kibana, APM Server или Elastic Package Registry. Примеры:
 ```sh
 # запуск всех задач:
-ansible-playbook -i inventory/dev/hosts.yaml elk-dev.yml -D
+ansible-playbook -i "$INVENTORY" playbooks/logging.yml --limit "$TARGET" --tags elastic_stack --diff
 
 # только конфигурация (рестарт в случае наличия изменений):
-ansible-playbook -i inventory/dev/hosts.yaml elk-dev.yml -t config_elastic -D
+ansible-playbook -i "$INVENTORY" playbooks/logging.yml --limit "$TARGET" --tags config_elastic --diff
 
 # установка/смена паролей системных пользователей (elastic, kibana_sytem, apm_system и др.):
-ansible-playbook -i inventory/dev/hosts.yaml elk-dev.yml -t users_elastic -D
+ansible-playbook -i "$INVENTORY" playbooks/logging.yml --limit "$TARGET" --tags users_elastic --diff
 
 # например только установка экспортера, кибаны, apm-server'а (при необходимости):
-ansible-playbook -i inventory/dev/hosts.yaml elk-dev.yml -t elastic_exporter,kibana,apm_server -D
+ansible-playbook -i "$INVENTORY" playbooks/logging.yml --limit "$TARGET" --tags elastic_exporter,kibana,apm_server --diff
 
 # развернуть отдельно elastic package registry (при необходимости в установке apm-server'а)
-# необходимо наличие http прокси в env (export HTTP_PROXY="") и переменных apm_server_install=true , epr_proxy_enable=true
-ansible-playbook -i inventory/dev/hosts.yaml elk-dev.yml -t docker,epr_proxy -D
+# при необходимости задайте HTTP_PROXY и HTTPS_PROXY; требуется epr_proxy_enabled=true
+ansible-playbook -i "$INVENTORY" playbooks/logging.yml --limit "$TARGET" --tags epr_proxy --diff
 ```
 5. Добавить APM интеграцию в кибане (при установке apm-server'а)
 Перейти по url http://${KIBANA_URL}/app/fleet/integrations/apm/add-integration

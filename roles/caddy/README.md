@@ -43,9 +43,7 @@ The config is validated (`caddy validate`) before the service is reloaded.
 Users take either a plain `password` (hashed with bcrypt by the role) or a ready `password_hash` from `caddy hash-password`.
 The bcrypt salt is derived from user + domain, so reruns stay idempotent. Plain passwords need `passlib` on the controller.
 
-```bash
-ansible-vault encrypt_string 'S3cret' --name vault_example_password
-```
+Store the password in an Ansible Vault encrypted variables file; avoid placing plaintext passwords in command arguments or shell history.
 
 ## Example
 

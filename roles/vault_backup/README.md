@@ -1,16 +1,16 @@
 Роль vault_backup создает снапшот через vault operator raft snapshot save, добавляет крон-задание на снятие бэкапа бд раз в сутки и его загрузку в указанный s3 бакет.
 Так же роль проверяет наличие AWS ClI и при отсутствии устанавливает.
-Перед раскаткой роли необходимо задавать переменные для доступа к бакету, vault токен и пароль alertmanager (при alertmanager_basic_auth_enabled == true).
+Перед запуском задайте доступ к бакету, `backup_user` и `backup_pass` для Vault userpass, а также пароль Alertmanager при `alertmanager_basic_auth_enabled: true`. Секреты храните в Ansible Vault.
 
-Роли задается retention_policy хранения бэкапов в бакете и локально. По умолчанию переменная равна 7, метод retention - full backup
+Роли задается `retention_policy` хранения бэкапов в бакете и локально. По умолчанию значение равно 30; проверьте скрипты и настройки S3 перед применением.
 ```
 retention_policy
 ```
 
 ```
-vault_token: "vault_token"
-s3_bucket: "s3_bucket"
-s3_path: "dir/dir"
+backup_pass: "{{ vault_backup_password }}"
+s3_bucket: "example-backups"
+s3_path: "vault/node-1"
 
 ```
 

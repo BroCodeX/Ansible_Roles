@@ -34,8 +34,9 @@ Role Tags
 | tz | tz | установка таймзоны |
 | sysctl | sysctl | установка параметров sysctl |
 | ulimit | config | установка параметров ulimit |
-| iptables | config | применение правил iptables |
-| prompt | config | настройки bash профиля |
+| etc_hosts | etc_hosts | записи `/etc/hosts` |
+| swap | swap | настройка swap |
+| s3cmd | s3cmd | установка и конфигурация s3cmd |
 
 Dependencies
 ------------
@@ -52,13 +53,8 @@ Example Playbook
   roles:
     - common
 ```
-```sh
-# выполнение роли на хосте
-ansible-playbook -i -i inventory/$env/inventory.yaml common.yml -t 'common'
+Роль включена в `playbooks/base.yml` для группы `base_hosts`. Перед запуском задайте `INVENTORY` и `TARGET` как путь к inventory и имя хоста.
 
-# установка параметров sysctl
-ansible-playbook -i -i inventory/$env/inventory.yaml common.yml -t 'sysctl'
-
-# обновление пакетов (задать upgrade_all=true)
-ansible-playbook -i -i inventory/$env/inventory.yaml common.yml -t 'upgrade_all' -e "upgrade_all=true"
+```bash
+ansible-playbook -i "$INVENTORY" playbooks/base.yml --limit "$TARGET" --tags common --check --diff
 ```

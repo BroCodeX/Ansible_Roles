@@ -1,0 +1,53 @@
+---
+- name: Validate required n8n configuration
+  ansible.builtin.assert:
+    that:
+      - n8n_domain != 'n8n.example.com'
+      - n8n_postgres_password | default('') | length >= 16
+      - n8n_encryption_key | default('') | length >= 32
+      - n8n_runner_auth_token | default('') | length >= 32
+      - n8n_postgres_user is match('^[a-zA-Z_][a-zA-Z0-9_]*$')
+      - n8n_postgres_database is match('^[a-zA-Z_][a-zA-Z0-9_]*$')
+      - n8n_proxy in ['nginx', 'caddy']
+      - not n8n_sandbox_enabled or (n8n_sandbox_service_url | length > 0 and n8n_sandbox_service_api_key | length > 0)
+      - "not (n8n_postgres_password is search('[\\r\\n]'))"
+      - "not (n8n_encryption_key is search('[\\r\\n]'))"
+      - "not (n8n_runner_auth_token is search('[\\r\\n]'))"
+      - "not (n8n_sandbox_service_api_key is search('[\\r\\n]'))"
+    fail_msg: Set n8n_domain and Vault-backed database password, encryption key, and runner token; use simple PostgreSQL identifiers.
+  no_log: true
+
+- name: Create n8n project directory
+  ansible.builtin.file:
+    path: "{{ n8n_project_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install n8n credentials
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ n8n_project_dir }}/.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Install n8n Compose configuration
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ n8n_project_dir }}/compose.yml"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Start n8n Compose project
+  community.docker.docker_compose_v2:
+    project_src: "{{ n8n_project_dir }}"
+    state: present
+    pull: policy
+    wait: true
+    wait_timeout: "{{ n8n_compose_wait_timeout }}"
+  no_log: true
+  when: not ansible_check_mode

@@ -26,13 +26,13 @@ Example
 
 ```yaml
 acl_entries:
-# setfacl -R -m g:bitrix:rwX ... ; setfacl -R -d -m g:bitrix:rwX ...
-- path: /home/bitrix/feeds.ekonika.ru/feeds
-entity: bitrix
-etype: group
-permissions: rwX
-recursive: true
-default: true
+# Set access and default ACLs recursively for the example group.
+  - path: /srv/example
+    entity: example
+    etype: group
+    permissions: rwX
+    recursive: true
+    default: true
 ```
 
 Role Tags

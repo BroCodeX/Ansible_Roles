@@ -1,0 +1,20 @@
+---
+- name: Deploy n8n and its reverse proxy
+  hosts: n8n
+  become: true
+  roles:
+    - role: n8n
+  tasks:
+    - name: Configure nginx reverse proxy
+      ansible.builtin.include_role:
+        name: nginx
+      vars:
+        nginx_vhosts: "{{ n8n_nginx_vhosts }}"
+      when: n8n_proxy == 'nginx'
+
+    - name: Configure Caddy reverse proxy
+      ansible.builtin.include_role:
+        name: caddy
+      vars:
+        caddy_sites: "{{ n8n_caddy_sites }}"
+      when: n8n_proxy == 'caddy'

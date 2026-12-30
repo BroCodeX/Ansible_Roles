@@ -1,0 +1,46 @@
+---
+n8n_version: "3.7.6"
+# Assistant sandbox is a separate, optional service; see the role README.
+n8n_sandbox_version: "1.18.1"
+n8n_image: "docker.n8n.io/n8nio/n8n:{{ n8n_version }}"
+n8n_runner_image: "ghcr.io/n8n-io/runners:{{ n8n_version }}"
+n8n_proxy: nginx
+n8n_sandbox_enabled: false
+n8n_sandbox_service_url: ''
+n8n_sandbox_service_api_key: ''
+n8n_postgres_image: "postgres:17.7"
+n8n_project_name: n8n
+n8n_project_dir: /opt/n8n
+n8n_domain: n8n.example.com
+n8n_protocol: https
+n8n_public_url: "{{ n8n_protocol }}://{{ n8n_domain }}/"
+n8n_port: 5678
+n8n_timezone: UTC
+n8n_postgres_user: n8n
+n8n_postgres_database: n8n
+n8n_postgres_cpu_limit: '1.0'
+n8n_postgres_mem_limit: 1g
+n8n_postgres_pids_limit: 256
+n8n_postgres_cpu_reservation: '0.25'
+n8n_postgres_mem_reservation: 256m
+n8n_cpu_limit: '2.0'
+n8n_mem_limit: 2g
+n8n_pids_limit: 256
+n8n_runner_cpu_limit: '1.0'
+n8n_runner_mem_limit: 1g
+n8n_runner_pids_limit: 256
+n8n_compose_wait_timeout: 300
+n8n_nginx_vhosts:
+  - name: "{{ n8n_domain }}"
+    domain: "{{ n8n_domain }}"
+    tls:
+      mode: certbot
+    locations:
+      - path: /
+        proxy_pass: "http://127.0.0.1:{{ n8n_port }}"
+        external_port: 443
+        directives: |
+          proxy_set_header X-Forwarded-For $remote_addr;
+n8n_caddy_sites:
+  - domain: "{{ n8n_domain }}"
+    extra_config: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/templates/n8n.caddy.j2') }}"

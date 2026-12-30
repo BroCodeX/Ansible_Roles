@@ -67,9 +67,6 @@ manifests directory (`k8s_manifest_output_path`) once the apply succeeds.
 
 ## Requirements
 
-```bash
-ansible-galaxy collection install -r requirements.yml   # community.hashi_vault, kubernetes.core
-pip install hvac kubernetes
-export VAULT_TOKEN=<token>
-export KUBECONFIG=<path to base64-encoded kubeconfig>   # only if k8s_manifest_deploy_kube: true
-```
+Install `community.hashi_vault` and `hvac` on the controller when Vault is enabled. Install `kubernetes.core` and the Kubernetes Python client on the host executing the deploy tasks when deployment is enabled. These collections are not declared in the repository's `requirements.yml`; install and pin versions compatible with your Ansible environment separately.
+
+Provide Vault authentication through a protected source, and set `KUBECONFIG` to the path of a base64-encoded kubeconfig when using the `env` source. Rendered Secret manifests contain plaintext secret values: protect the output directory and do not commit it. Deployment removes that directory after a successful apply.

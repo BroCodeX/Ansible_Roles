@@ -3,6 +3,8 @@
 > [!IMPORTANT]
 > `ca/ca.key` и все `server.key` файлы должны быть зашифрованы с помощью ansible-vault перед коммитом.
 
+Каталог `bootstrap-tls` и подкаталоги для CA и узлов не входят в репозиторий. Создайте их в защищённом рабочем каталоге, ограничьте права доступа и задайте `VAULT_DOMAIN` именем узла перед выполнением примеров. Не публикуйте незашифрованные закрытые ключи.
+
 ## CA
 
 Перевыпуск CA проводится только при потере/компрометации ключа.
@@ -23,15 +25,15 @@ openssl req -x509 -new -nodes \
 
 Ключ:
 ```bash
-openssl genrsa -out <vault-domain>/server.key 4096
+openssl genrsa -out "$VAULT_DOMAIN/server.key" 4096
 ```
 
 CSR:
 ```bash
 openssl req -new \
-  -key <vault-domain>/server.key \
-  -out <vault-domain>/server.csr \
-  -config <vault-domain>/cert.cnf
+  -key "$VAULT_DOMAIN/server.key" \
+  -out "$VAULT_DOMAIN/server.csr" \
+  -config "$VAULT_DOMAIN/cert.cnf"
 ```
 
 Пример cert конфига:
@@ -54,26 +56,26 @@ IP.1  = <vault-node-ip>
 Подпись:
 ```bash
 openssl x509 -req \
-  -in <vault-domain>/server.csr \
+  -in "$VAULT_DOMAIN/server.csr" \
   -CA ca/ca.crt \
   -CAkey ca/ca.key \
   -CAcreateserial \
-  -out <vault-domain>/server.crt \
+  -out "$VAULT_DOMAIN/server.crt" \
   -days 825 \
   -sha256 \
   -extensions req_ext \
-  -extfile <vault-domain>/cert.cnf
+  -extfile "$VAULT_DOMAIN/cert.cnf"
 ```
 
 Проверка SAN:
 ```bash
-openssl x509 -in <vault-domain>/server.crt -noout -text | grep -A1 "Subject Alternative"
+openssl x509 -in "$VAULT_DOMAIN/server.crt" -noout -text | grep -A1 "Subject Alternative"
 ```
 
 ## Продление сертификата
 
 ```bash
-cd bootstrap-tls/<vault-domain>
+cd "bootstrap-tls/$VAULT_DOMAIN"
 
 openssl req -new \
   -key server.key \

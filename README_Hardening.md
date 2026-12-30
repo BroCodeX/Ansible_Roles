@@ -20,14 +20,14 @@ Ansible-роли для базового hardening Linux-серверов (Debia
 
 ```bash
 # Полный hardening
-ansible-playbook playbooks/hardening.yml -i inventory
+ansible-playbook playbooks/hardening.yml -i "$INVENTORY"
 
 # Выборочно по тегу
-ansible-playbook playbooks/hardening.yml -i inventory --tags ssh
-ansible-playbook playbooks/hardening.yml -i inventory --tags sysctl,auditd
+ansible-playbook playbooks/hardening.yml -i "$INVENTORY" --tags ssh
+ansible-playbook playbooks/hardening.yml -i "$INVENTORY" --tags sysctl,auditd
 
 # Пропустить роль
-ansible-playbook playbooks/hardening.yml -i inventory --skip-tags logrotate
+ansible-playbook playbooks/hardening.yml -i "$INVENTORY" --skip-tags logrotate
 ```
 
 ## Теги
@@ -38,11 +38,11 @@ ansible-playbook playbooks/hardening.yml -i inventory --skip-tags logrotate
 
 | Требование | Значение |
 |---|---|
-| Ansible | ≥ 2.12 |
+| Ansible | Версия зависит от используемых ролей и коллекций |
 | ОС | Debian/Ubuntu, AlmaLinux/RHEL |
 | Права | `become: true`, SSH-пользователь `ansible` |
 
-> ⚠️ `ssh_hardening` и `network_hardening` меняют доступ к хосту. Перед первым запуском проверьте `ssh_port` и делайте прогон `-C -D` (в CI — этап `check`).
+Перед запуском задайте `INVENTORY` как путь к собственному inventory. `ssh_hardening` и `network_hardening` меняют доступ к хосту: проверьте SSH-порт, разрешённые порты и используемый firewall, затем изучите `--check --diff`. Сетевая роль отключает конфликтующие firewall-сервисы и при включённой интеграции с Docker может перезапустить Docker. Check mode не гарантирует обнаружение всех последствий.
 
 ## Переменные
 
